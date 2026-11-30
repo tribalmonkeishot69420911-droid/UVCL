@@ -99,7 +99,9 @@ textarea{min-height:110px;resize:vertical}
 <script>
 // ===== CONFIG: fill these in =====
 const CLIENT_ID   = "YOUR_DISCORD_APPLICATION_CLIENT_ID";
-const WEBHOOK_URL = "YOUR_DISCORD_CHANNEL_WEBHOOK_URL";
+const GITHUB_REPO  = "YOUR-USERNAME/uvcl-tickets-data"; // private repo that stores tickets.json
+const BRANCH       = "main";
+const SUBMIT_TOKEN = "YOUR_SUBMIT_TOKEN";               // fine-grained token: ONLY "Actions: read & write" on that repo
 // Redirect URI must be added in Discord Developer Portal > OAuth2 > Redirects
 const REDIRECT_URI = location.origin + location.pathname;
 // =================================
@@ -175,52 +177,33 @@ $("submit").onclick = async () => {
   const rPlayer = $("repPlayer").value.trim(), rProof = $("repProof").value.trim(), rWhat = $("repWhat").value.trim();
   const bProof = $("bugProof").value.trim(), bDesc = $("bugDesc").value.trim();
   if (!reason) return status("Please select a reason.", false);
-  if (reason === "Bug" && (!bProof || !bDesc)) return status("Please fill in all the bug boxes.", false);
-  if (reason === "Report" && (!rPlayer || !rProof || !rWhat)) return status("Please fill in all the report boxes.", false);
   if (reason === "Item Claim" && (!cMsg || !cPlayer || !cHow)) return status("Please fill in all the item claim boxes.", false);
+  if (reason === "Report" && (!rPlayer || !rProof || !rWhat)) return status("Please fill in all the report boxes.", false);
+  if (reason === "Bug" && (!bProof || !bDesc)) return status("Please fill in all the bug boxes.", false);
   if (!details) return status("Please add some details.", false);
   $("submit").disabled = true;
-  const colors = {"Item Claim":0x57f287,"Report":0xed4245,"Bug":0xfee75c};
-  const fields = [
-    {name:"Reason", value:reason, inline:true},
-    {name:"User", value:`<@${user.id}> (${user.username})`, inline:true}
-  ];
+  const fields = [];
   if (reason === "Item Claim") {
-    fields.push({name:"Message ID of proof", value:cMsg});
-    fields.push({name:"Player ID", value:cPlayer});
-    fields.push({name:"How they got this", value:cHow});
+    fields.push({name:"Message ID of proof", value:cMsg}, {name:"Player ID", value:cPlayer}, {name:"How they got this", value:cHow});
   } else if (reason === "Report") {
-    fields.push({name:"Player's Discord", value:rPlayer});
-    fields.push({name:"Proof", value:rProof});
-    fields.push({name:"What they did", value:rWhat});
+    fields.push({name:"Player's Discord", value:rPlayer}, {name:"Proof", value:rProof}, {name:"What they did", value:rWhat});
   } else if (reason === "Bug") {
-    fields.push({name:"Proof", value:bProof});
-    fields.push({name:"Description", value:bDesc});
-  } else if (extra) fields.push({name: extras[reason], value: extra});
-  fields.push({name:"Details", value: details.slice(0,1000)});
+    fields.push({name:"Proof", value:bProof}, {name:"Description", value:bDesc});
+  }
+  fields.push({name:"Details", value:details});
   try{
-    const res = await fetch(WEBHOOK_URL, {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/actions/workflows/add-ticket.yml/dispatches`, {
       method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({
-        embeds:[{
-          title:"🎫 UVCL Ticket: " + reason,
-          color: colors[reason],
-          fields,
-          thumbnail: user.avatar ? {url:`https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png`} : undefined,
-          timestamp: new Date().toISOString()
-        }]
-      })
+      headers:{Authorization:"Bearer "+SUBMIT_TOKEN, Accept:"application/vnd.github+json", "X-GitHub-Api-Version":"2022-11-28"},
+      body: JSON.stringify({ref: BRANCH, inputs:{token: sessionStorage.getItem("dtoken"), reason, fields: JSON.stringify(fields)}})
     });
-    if (!res.ok) throw new Error();
-    status("Ticket submitted! Staff will get back to you on Discord.", true);
-    $("details").value = ""; $("extra").value = ""; $("reason").value = "";
-    $("bugProof").value = ""; $("bugDesc").value = "";
-    $("repPlayer").value = ""; $("repProof").value = ""; $("repWhat").value = "";
-    $("claimMsg").value = ""; $("claimPlayer").value = ""; $("claimHow").value = "";
-    show($("extraWrap"), false); show($("claimWrap"), false); show($("reportWrap"), false); show($("bugWrap"), false);
+    if (res.status !== 204) throw new Error("dispatch " + res.status);
+    status("Ticket submitted! Staff will see it shortly.", true);
+    ["details","extra","claimMsg","claimPlayer","claimHow","repPlayer","repProof","repWhat","bugProof","bugDesc"].forEach(i => $(i).value = "");
+    $("reason").value = "";
+    ["extraWrap","claimWrap","reportWrap","bugWrap"].forEach(w => show($(w), false));
   }catch(e){
-    status("Couldn't send ticket. Check the webhook URL.", false);
+    status("Couldn't send ticket. Try signing in again.", false);
   }
   $("submit").disabled = false;
 };
